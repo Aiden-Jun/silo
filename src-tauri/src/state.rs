@@ -25,15 +25,16 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(app: &AppHandle) -> Result<Self, String> {
-        let app_data_dir = app
+        let home_dir = app
             .path()
-            .app_data_dir()
-            .map_err(|e| format!("failed to resolve app data directory: {e}"))?;
+            .home_dir()
+            .map_err(|e| format!("failed to resolve home directory: {e}"))?;
 
-        fs::create_dir_all(&app_data_dir)
-            .map_err(|e| format!("failed to create app data directory: {e}"))?;
+        let data_dir = home_dir.join(".silo");
+        fs::create_dir_all(&data_dir)
+            .map_err(|e| format!("failed to create Silo data directory: {e}"))?;
 
-        let data_path = app_data_dir.join("silo-data.json");
+        let data_path = data_dir.join("silo-data.json");
         let persisted = load_persisted_state(&data_path);
 
         Ok(Self {
