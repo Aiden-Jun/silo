@@ -21,6 +21,7 @@ import {
 } from './actions.js';
 import {
   activateTab,
+  cancelClose,
   closeHomePanel,
   closeTab,
   createHomeTab,
@@ -28,8 +29,10 @@ import {
   ensureSshEventBridge,
   getActiveHomeTab,
   openHomePanel,
+  trustHost,
 } from './tabs.js';
-import { applyTheme, loadThemePreference } from './theme.js';
+import { loadSettings, saveSetting } from './settings.js';
+import { loadThemePreference, setThemePreference } from './theme.js';
 
 function bindEvents() {
   window.addEventListener('resize', handleWindowResize);
@@ -115,8 +118,15 @@ function bindEvents() {
     }
 
     if (action === 'delete-machine' && homeTab) {
-      handleMachineDelete(actionTarget.dataset.machineId).catch(() => {
-        showMessage('machine-settings', 'Failed to delete machine.');
+      // The webview has no window.confirm on macOS, so ask with a second click.
+      if (!actionTarget.dataset.confirming) {
+        actionTarget.dataset.confirming = 'true';
+        actionTarget.textContent = 'Confirm delete';
+        actionTarget.classList.add('danger');
+        return;
+      }
+      handleMachineDelete(actionTarget.dataset.machineId).catch((error) => {
+        showMessage('machine-settings', `Failed to delete machine: ${error}`);
       });
       return;
     }
@@ -126,9 +136,35 @@ function bindEvents() {
       return;
     }
 
-    if (action === 'set-theme') {
-      applyTheme(actionTarget.dataset.theme);
+    if (action === 'trust-host') {
+      trustHost(actionTarget.dataset.tabId);
+      return;
     }
+
+    if (action === 'reject-host' || action === 'confirm-close') {
+      closeTab(actionTarget.dataset.tabId, true);
+      return;
+    }
+
+    if (action === 'cancel-close') {
+      cancelClose(actionTarget.dataset.tabId);
+      return;
+    }
+
+    if (action === 'set-theme') {
+      setThemePreference(actionTarget.dataset.theme);
+    }
+  });
+
+  paneStack.addEventListener('change', (event) => {
+    const control = event.target.closest('[data-setting]');
+    if (!control) {
+      return;
+    }
+    saveSetting(
+      control.dataset.setting,
+      control.type === 'checkbox' ? control.checked : control.value
+    );
   });
 
   paneStack.addEventListener('submit', async (event) => {
@@ -158,19 +194,19 @@ function bindEvents() {
       if (form.dataset.form === 'machine-login') {
         handleMachineLoginSubmit(form);
       }
-    } catch (_) {
+    } catch (error) {
       if (form.dataset.form === 'machine') {
-        showMessage('machine', 'Failed to save machine.');
+        showMessage('machine', `Failed to save machine: ${error}`);
         return;
       }
 
       if (form.dataset.form === 'profile') {
-        showMessage('profile', 'Failed to save profile.');
+        showMessage('profile', `Failed to save profile: ${error}`);
         return;
       }
 
       if (form.dataset.form === 'machine-settings') {
-        showMessage('machine-settings', 'Failed to save settings.');
+        showMessage('machine-settings', `Failed to save settings: ${error}`);
       }
     }
   });
@@ -188,15 +224,17 @@ function isTabsScrollbarPointer(event) {
 
 export async function initApp() {
   await ensureSshEventBridge();
+  loadSettings();
   bindEvents();
   loadThemePreference();
 
   try {
     await loadState();
     createHomeTab();
-  } catch (_) {
+  } catch (error) {
     state.machines = [];
     state.profiles = [];
+    state.warning = `Your saved machines could not be loaded: ${error}`;
     createHomeTab();
   }
 }

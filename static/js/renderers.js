@@ -1,25 +1,63 @@
 import { escapeHtml, getMachine, state } from './core.js';
+import { settingDefinitions } from './settings.js';
+
+const themeOptions = [
+  ['light', 'Light', 'Bright workspace with the light logo.'],
+  ['dark', 'Dark', 'Low-glare workspace with the dark logo.'],
+  ['system', 'System', 'Match the appearance of your Mac.'],
+];
+
+function selectRow(key, label) {
+  const options = settingDefinitions[key].options.map(([value, text]) => `
+    <option value="${value}"${state.settings[key] === value ? ' selected' : ''}>${text}</option>
+  `).join('');
+  return `
+    <label class="setting-row">
+      <span class="setting-label">${label}</span>
+      <select data-setting="${key}">${options}</select>
+    </label>
+  `;
+}
+
+function toggleRow(key, label, hint = '') {
+  return `
+    <label class="setting-row">
+      <span class="setting-label">${label}${hint ? `<small>${hint}</small>` : ''}</span>
+      <input type="checkbox" data-setting="${key}"${state.settings[key] ? ' checked' : ''}>
+    </label>
+  `;
+}
 
 export function renderSettingsPane(tab) {
   tab.paneEl.innerHTML = `
     <div class="settings-shell">
       <header class="settings-header">
         <h2>Settings</h2>
-        <p>Choose how Silo looks and feels.</p>
       </header>
       <section class="settings-section">
         <h3>Theme</h3>
         <p>Switch the interface and logo between light and dark modes.</p>
         <div class="theme-options">
-          <button class="theme-option${state.theme === 'light' ? ' active' : ''}" type="button" data-action="set-theme" data-theme="light">
-            <span class="theme-option-title">Light</span>
-            <span class="theme-option-copy">Bright workspace with the light logo.</span>
-          </button>
-          <button class="theme-option${state.theme === 'dark' ? ' active' : ''}" type="button" data-action="set-theme" data-theme="dark">
-            <span class="theme-option-title">Dark</span>
-            <span class="theme-option-copy">Low-glare workspace with the dark logo.</span>
-          </button>
+          ${themeOptions.map(([theme, title, copy]) => `
+            <button class="theme-option${state.themePreference === theme ? ' active' : ''}" type="button" data-action="set-theme" data-theme="${theme}">
+              <span class="theme-option-title">${title}</span>
+              <span class="theme-option-copy">${copy}</span>
+            </button>
+          `).join('')}
         </div>
+      </section>
+      <section class="settings-section">
+        <h3>Terminal</h3>
+        ${selectRow('fontFamily', 'Font')}
+        ${selectRow('fontSize', 'Font size')}
+        ${selectRow('cursorStyle', 'Cursor')}
+        ${toggleRow('cursorBlink', 'Blinking cursor')}
+        ${selectRow('scrollback', 'Scrollback')}
+        ${toggleRow('optionIsMeta', 'Use Option as Meta key', 'For shortcuts such as Option-B in the shell. Turns off typing special characters with Option.')}
+      </section>
+      <section class="settings-section">
+        <h3>Sessions</h3>
+        ${toggleRow('confirmClose', 'Ask before closing a connected tab')}
       </section>
     </div>
   `;
@@ -51,6 +89,7 @@ export function renderHomePane(tab) {
           <button type="button" data-action="show-create-machine">Create Machine</button>
           <button type="button" data-action="show-create-profile">Create Profile</button>
         </div>
+        ${state.warning ? `<div class="warning-banner" role="alert">${escapeHtml(state.warning)}</div>` : ''}
         <div class="machines-grid">${machinesMarkup}</div>
       </section>
       <aside class="side-column${tab.sidePanel.mode ? ' open' : ''}">

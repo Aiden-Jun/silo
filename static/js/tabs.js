@@ -1,5 +1,6 @@
 import {
   closeSshSession,
+  escapeHtml,
   getSettingsTab,
   getTab,
   getTerminalTheme,
@@ -9,12 +10,15 @@ import {
   listen,
   openSshSession,
   paneStack,
+  reportSshDrawn,
   resizeSshSession,
   state,
   tabsScroll,
+  trustSshHost,
   writeSshSession,
 } from './core.js';
 import { renderHomePane, renderSettingsPane } from './renderers.js';
+import { getTerminalOptions } from './settings.js';
 
 let sshEventBridgeReady = false;
 
@@ -59,7 +63,7 @@ export function createSettingsTab() {
   activateTab(tab.id);
 }
 
-export function createSshTab(machine, credentials, label) {
+export function createSshTab(machine, login, label) {
   const tab = {
     id: makeId('ssh-tab'),
     type: 'ssh',
@@ -67,6 +71,8 @@ export function createSshTab(machine, credentials, label) {
     paneEl: document.createElement('section'),
     terminalHostEl: document.createElement('div'),
     statusEl: document.createElement('div'),
+    hostPromptEl: null,
+    closePromptEl: null,
     term: null,
     fitAddon: null,
     isClosing: false,
@@ -86,7 +92,7 @@ export function createSshTab(machine, credentials, label) {
 
   const title = document.createElement('div');
   title.className = 'ssh-title';
-  title.textContent = `${machine.name} ${credentials.username}@${machine.host}:${machine.port}`;
+  title.textContent = `${machine.name} ${login.username}@${machine.host}:${machine.port}`;
 
   header.appendChild(title);
   header.appendChild(tab.statusEl);
@@ -98,18 +104,14 @@ export function createSshTab(machine, credentials, label) {
   state.tabs.push(tab);
   activateTab(tab.id);
   initTerminal(tab);
-  connectSshTab(tab, machine, credentials);
+  connectSshTab(tab, machine, login);
 }
 
 function initTerminal(tab) {
   tab.term = new globalThis.Terminal({
-    cursorBlink: true,
-    cursorStyle: 'block',
-    fontSize: 14,
-    fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Consolas', monospace",
+    ...getTerminalOptions(),
     theme: getTerminalTheme(),
     allowTransparency: false,
-    scrollback: 5000,
   });
 
   tab.fitAddon = new globalThis.FitAddon.FitAddon();
@@ -120,28 +122,22 @@ function initTerminal(tab) {
       return;
     }
 
-    writeSshSession(tab.id, data).catch(() => {
-      setTabStatus(tab, 'Error');
-    });
+    writeSshSession(tab.id, data).catch(() => {});
   });
   tab.term.onResize(({ cols, rows }) => {
     if (!tab.sshSessionOpen) {
       return;
     }
 
-    resizeSshSession(tab.id, cols, rows).catch(() => {
-      setTabStatus(tab, 'Error');
-    });
+    resizeSshSession(tab.id, cols, rows).catch(() => {});
   });
   syncTerminalSize(tab);
 }
 
-async function connectSshTab(tab, machine, credentials) {
+async function connectSshTab(tab, machine, login) {
   setTabStatus(tab, 'Connecting');
   try {
-    await openSshSession(tab.id, machine, credentials);
-    tab.sshSessionOpen = true;
-    syncTerminalSize(tab);
+    await openSshSession(tab.id, machine, login);
   } catch (error) {
     if (tab.term) {
       tab.term.write(`\r\n\x1b[31m${error}\x1b[0m\r\n`);
@@ -161,14 +157,54 @@ export function syncTerminalSize(tab) {
 
   tab.fitAddon.fit();
 
+  if (!tab.sshSessionOpen) {
+    return;
+  }
+
   resizeSshSession(tab.id, tab.term.cols, tab.term.rows).catch(() => {});
 }
 
 function setTabStatus(tab, status) {
   tab.status = status;
+  tab.sshSessionOpen = status === 'Connected';
+  if (status !== 'Connecting') {
+    hideHostPrompt(tab);
+  }
   if (tab.statusEl) {
     tab.statusEl.textContent = status;
   }
+}
+
+function showHostPrompt(tab, { host, algorithm, fingerprint }) {
+  hideHostPrompt(tab);
+  tab.hostPromptEl = document.createElement('div');
+  tab.hostPromptEl.className = 'host-prompt';
+  tab.hostPromptEl.innerHTML = `
+    <div class="host-prompt-card" role="alertdialog" aria-label="Verify server identity">
+      <h2>First connection to ${escapeHtml(host)}</h2>
+      <p>Silo has not seen this server before. If you can, compare its fingerprint with one from the server's owner.</p>
+      <p class="host-fingerprint">${escapeHtml(algorithm)}<br>${escapeHtml(fingerprint)}</p>
+      <div class="panel-actions">
+        <button type="button" data-action="trust-host" data-tab-id="${tab.id}">Trust and Connect</button>
+        <button type="button" data-action="reject-host" data-tab-id="${tab.id}">Cancel</button>
+      </div>
+    </div>
+  `;
+  tab.paneEl.appendChild(tab.hostPromptEl);
+}
+
+function hideHostPrompt(tab) {
+  tab.hostPromptEl?.remove();
+  tab.hostPromptEl = null;
+}
+
+export function trustHost(tabId) {
+  const tab = getTab(tabId);
+  if (!tab) {
+    return;
+  }
+  hideHostPrompt(tab);
+  trustSshHost(tabId).catch(() => {});
 }
 
 export function activateTab(tabId) {
@@ -179,13 +215,52 @@ export function activateTab(tabId) {
   renderTabs();
   const tab = getTab(tabId);
   if (tab && tab.type === 'ssh') {
+    if (tab.term) {
+      // Changed settings are applied here, not while the tab is hidden, because
+      // xterm cannot measure a new font until the terminal is visible.
+      Object.assign(tab.term.options, getTerminalOptions());
+    }
     requestAnimationFrame(() => syncTerminalSize(tab));
   }
 }
 
-export function closeTab(tabId) {
+function showClosePrompt(tab) {
+  activateTab(tab.id);
+  if (!tab.closePromptEl) {
+    tab.closePromptEl = document.createElement('div');
+    tab.closePromptEl.className = 'host-prompt';
+    tab.closePromptEl.innerHTML = `
+      <div class="host-prompt-card" role="alertdialog" aria-label="Close connected tab">
+        <h2>Close ${escapeHtml(tab.title)}?</h2>
+        <p>You are still connected. Closing this tab ends the session and anything running in it.</p>
+        <div class="panel-actions">
+          <button type="button" class="danger" data-action="confirm-close" data-tab-id="${tab.id}">Close Tab</button>
+          <button type="button" data-action="cancel-close" data-tab-id="${tab.id}">Cancel</button>
+        </div>
+      </div>
+    `;
+    tab.paneEl.appendChild(tab.closePromptEl);
+  }
+  tab.closePromptEl.querySelector('[data-action="cancel-close"]').focus();
+}
+
+export function cancelClose(tabId) {
+  const tab = getTab(tabId);
+  tab?.closePromptEl?.remove();
+  if (tab) {
+    tab.closePromptEl = null;
+    tab.term?.focus();
+  }
+}
+
+export function closeTab(tabId, confirmed = false) {
   const index = state.tabs.findIndex((tab) => tab.id === tabId);
   if (index === -1) {
+    return;
+  }
+
+  if (state.settings.confirmClose && !confirmed && state.tabs[index].sshSessionOpen) {
+    showClosePrompt(state.tabs[index]);
     return;
   }
 
@@ -276,9 +351,16 @@ export async function ensureSshEventBridge() {
     if (!tab || tab.type !== 'ssh' || !tab.term) {
       return;
     }
-    tab.term.write(event.payload.data);
-    if (tab.status !== 'Connected') {
-      setTabStatus(tab, 'Connected');
+    // Silo pauses reading from the server until output has been drawn.
+    tab.term.write(event.payload.data, () => {
+      reportSshDrawn(tab.id, event.payload.bytes).catch(() => {});
+    });
+  });
+
+  await listen('ssh-host-key', (event) => {
+    const tab = getTab(event.payload.sessionId);
+    if (tab?.type === 'ssh') {
+      showHostPrompt(tab, event.payload);
     }
   });
 
@@ -289,6 +371,12 @@ export async function ensureSshEventBridge() {
     }
 
     setTabStatus(tab, event.payload.status);
+    if (tab.sshSessionOpen) {
+      syncTerminalSize(tab);
+      if (tab.id === state.activeTabId) {
+        tab.term?.focus();
+      }
+    }
     if (event.payload.message && tab.term) {
       tab.term.write(event.payload.message);
     }

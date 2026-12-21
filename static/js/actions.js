@@ -25,7 +25,7 @@ export function showMessage(key, text, ok = false) {
     return;
   }
   messageEl.textContent = text;
-  messageEl.style.color = ok ? '#ffffff' : 'var(--danger)';
+  messageEl.style.color = ok ? 'var(--success)' : 'var(--danger)';
 }
 
 export async function handleMachineSubmit(form) {
@@ -97,13 +97,7 @@ export async function handleMachineDelete(machineId) {
     return;
   }
 
-  const machine = state.machines[machineIndex];
   const homeTab = getActiveHomeTab();
-  const confirmed = window.confirm(`Delete machine "${machine.name}"?`);
-  if (!confirmed) {
-    return;
-  }
-
   state.machines.splice(machineIndex, 1);
   await saveState();
 
@@ -144,7 +138,7 @@ export function openMachine(machineId) {
     if (profile) {
       createSshTab(
         machine,
-        { username: profile.username, password: profile.password },
+        { profileId: profile.id, username: profile.username },
         machine.name
       );
       return;

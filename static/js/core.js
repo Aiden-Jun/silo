@@ -28,6 +28,9 @@ export const state = {
   tabs: [],
   activeTabId: null,
   theme: 'light',
+  themePreference: 'light',
+  settings: {},
+  warning: null,
 };
 
 export let homeTabCounter = 1;
@@ -37,28 +40,47 @@ export function incrementHomeTabCounter() {
 }
 
 export async function loadState() {
-  const data = await invoke('get_state');
+  applySavedState(await invoke('get_state'));
+}
+
+function applySavedState(data) {
   state.machines = Array.isArray(data.machines) ? data.machines : [];
   state.profiles = Array.isArray(data.profiles) ? data.profiles : [];
+  state.warning = data.warning || null;
 }
 
 export async function saveState() {
-  await invoke('save_state', {
-    payload: {
-      machines: state.machines,
-      profiles: state.profiles,
-    },
-  });
+  try {
+    // The reply has new passwords stripped: they are now in the keychain.
+    applySavedState(await invoke('save_state', {
+      payload: {
+        machines: state.machines,
+        profiles: state.profiles,
+      },
+    }));
+  } catch (error) {
+    await loadState();
+    throw error;
+  }
 }
 
-export async function openSshSession(sessionId, machine, credentials) {
+export async function openSshSession(sessionId, machine, login) {
   await invoke('ssh_open', {
     sessionId,
     host: machine.host,
     port: Number(machine.port),
-    username: credentials.username,
-    password: credentials.password,
+    profileId: login.profileId ?? null,
+    username: login.username,
+    password: login.password ?? null,
   });
+}
+
+export async function trustSshHost(sessionId) {
+  await invoke('ssh_trust_host', { sessionId });
+}
+
+export async function reportSshDrawn(sessionId, bytes) {
+  await invoke('ssh_drawn', { sessionId, bytes });
 }
 
 export async function writeSshSession(sessionId, data) {

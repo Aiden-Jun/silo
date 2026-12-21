@@ -1,6 +1,6 @@
 [package]
 name = "silo"
-version = "0.1.0"
+version = "0.1.1"
 description = "Silo desktop app"
 authors = ["Aiden Jun"]
 edition = "2021"
@@ -13,7 +13,19 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ssh2 = { version = "0.9", features = ["vendored-openssl"] }
 tauri = { version = "2", features = ["image-png"] }
+
+# Each platform needs its own credential store: without one, keyring falls back
+# to an in-memory mock and saved passwords would be lost on exit.
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }

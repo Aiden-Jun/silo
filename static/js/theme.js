@@ -9,10 +9,18 @@ import {
 import { renderSettingsPane } from './renderers.js';
 import { syncTerminalSize } from './tabs.js';
 
-export function applyTheme(theme) {
-  state.theme = theme === 'dark' ? 'dark' : 'light';
+const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
+
+export function setThemePreference(preference) {
+  state.themePreference = ['dark', 'system'].includes(preference) ? preference : 'light';
+  localStorage.setItem(THEME_STORAGE_KEY, state.themePreference);
+  applyTheme();
+}
+
+function applyTheme() {
+  const systemTheme = systemDark.matches ? 'dark' : 'light';
+  state.theme = state.themePreference === 'system' ? systemTheme : state.themePreference;
   document.documentElement.dataset.theme = state.theme;
-  localStorage.setItem(THEME_STORAGE_KEY, state.theme);
 
   const logoPath = themeAssets[state.theme];
   if (appLogo) {
@@ -37,8 +45,12 @@ export function applyTheme(theme) {
 }
 
 export function loadThemePreference() {
-  const storedTheme = localStorage.getItem(THEME_STORAGE_KEY);
-  applyTheme(storedTheme === 'dark' ? 'dark' : 'light');
+  setThemePreference(localStorage.getItem(THEME_STORAGE_KEY));
+  systemDark.addEventListener('change', () => {
+    if (state.themePreference === 'system') {
+      applyTheme();
+    }
+  });
 }
 
 function getCurrentTerminalTheme() {

@@ -1,3 +1,5 @@
+mod known_hosts;
+mod secrets;
 mod ssh;
 mod state;
 
@@ -5,33 +7,47 @@ use tauri::image::Image;
 use tauri::{Manager, State};
 
 use crate::{
-    ssh::{close_session, open_session, resize_session, send_input, SshOpenRequest},
-    state::{AppState, PersistedState},
+    ssh::{close_session, open_session, send_command, SessionCommand, SshOpenRequest},
+    state::{AppState, PersistedState, StateResponse},
 };
 
 #[tauri::command]
-fn get_state(state: State<'_, AppState>) -> Result<PersistedState, String> {
-    Ok(state.get_state())
+fn get_state(state: State<'_, AppState>) -> StateResponse {
+    state.get_state()
 }
 
-#[tauri::command]
+/// Async so that a keychain prompt does not freeze the window.
+#[tauri::command(async)]
 fn save_state(
     state: State<'_, AppState>,
     payload: PersistedState,
-) -> Result<PersistedState, String> {
+) -> Result<StateResponse, String> {
     state.save_state(payload)
 }
 
-#[tauri::command]
+/// Logs in with a saved profile, or with the given username and password.
+#[tauri::command(async)]
 fn ssh_open(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     session_id: String,
     host: String,
     port: u16,
-    username: String,
-    password: String,
+    profile_id: Option<String>,
+    username: Option<String>,
+    password: Option<String>,
 ) -> Result<(), String> {
+    let host = host.trim().to_string();
+    if host.is_empty() || host.contains(|c: char| c.is_whitespace() || c.is_control() || c == ',') {
+        return Err("invalid host name".to_string());
+    }
+    let (username, password) = match profile_id {
+        Some(profile_id) => state.profile_credentials(&profile_id)?,
+        None => (
+            username.ok_or("username is required")?,
+            password.ok_or("password is required")?,
+        ),
+    };
     open_session(
         app,
         state.ssh_sessions.clone(),
@@ -41,13 +57,26 @@ fn ssh_open(
             port,
             username,
             password,
+            ssh_known_hosts: state.home_dir.join(".ssh/known_hosts"),
+            own_known_hosts: state.data_dir.join("known_hosts"),
         },
-    )
+    );
+    Ok(())
+}
+
+#[tauri::command]
+fn ssh_trust_host(state: State<'_, AppState>, session_id: String) -> Result<(), String> {
+    send_command(&state.ssh_sessions, &session_id, SessionCommand::TrustHost)
 }
 
 #[tauri::command]
 fn ssh_write(state: State<'_, AppState>, session_id: String, data: String) -> Result<(), String> {
-    send_input(&state.ssh_sessions, &session_id, data)
+    send_command(&state.ssh_sessions, &session_id, SessionCommand::Input(data))
+}
+
+#[tauri::command]
+fn ssh_drawn(state: State<'_, AppState>, session_id: String, bytes: usize) -> Result<(), String> {
+    send_command(&state.ssh_sessions, &session_id, SessionCommand::Drawn(bytes))
 }
 
 #[tauri::command]
@@ -57,12 +86,16 @@ fn ssh_resize(
     cols: u16,
     rows: u16,
 ) -> Result<(), String> {
-    resize_session(&state.ssh_sessions, &session_id, cols, rows)
+    send_command(
+        &state.ssh_sessions,
+        &session_id,
+        SessionCommand::Resize { cols, rows },
+    )
 }
 
 #[tauri::command]
-fn ssh_close(state: State<'_, AppState>, session_id: String) -> Result<(), String> {
-    close_session(&state.ssh_sessions, &session_id)
+fn ssh_close(state: State<'_, AppState>, session_id: String) {
+    close_session(&state.ssh_sessions, &session_id);
 }
 
 #[tauri::command]
@@ -92,7 +125,9 @@ pub fn run() {
             get_state,
             save_state,
             ssh_open,
+            ssh_trust_host,
             ssh_write,
+            ssh_drawn,
             ssh_resize,
             ssh_close,
             start_window_drag

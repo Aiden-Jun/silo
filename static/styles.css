@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light;
   --bg: #f6f8fa;
   --panel: #ffffff;
   --panel-subtle: #f6f8fa;
@@ -9,6 +10,7 @@
   --accent: #0969da;
   --accent-soft: #ddf4ff;
   --danger: #d1242f;
+  --success: #1a7f37;
   --shadow: 0 1px 0 rgba(27, 31, 36, 0.04), 0 1px 3px rgba(27, 31, 36, 0.12);
   --radius: 6px;
   --topbar-bg: rgba(255, 255, 255, 0.92);
@@ -21,6 +23,7 @@
 }
 
 html[data-theme="dark"] {
+  color-scheme: dark;
   --bg: #0d1117;
   --panel: #161b22;
   --panel-subtle: #0f141b;
@@ -31,6 +34,7 @@ html[data-theme="dark"] {
   --accent: #58a6ff;
   --accent-soft: rgba(56, 139, 253, 0.2);
   --danger: #ff7b72;
+  --success: #3fb950;
   --shadow: 0 1px 0 rgba(1, 4, 9, 0.24), 0 10px 30px rgba(1, 4, 9, 0.35);
   --topbar-bg: rgba(13, 17, 23, 0.92);
   --topbar-border: #30363d;
@@ -445,6 +449,59 @@ html:not(.window-focused) .topbar .app-logo {
   padding: 9px 14px;
 }
 
+button.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.warning-banner {
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
+  color: var(--danger);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.host-prompt {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(1, 4, 9, 0.5);
+}
+
+.host-prompt-card {
+  max-width: 520px;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+}
+
+.host-prompt-card h2 {
+  margin: 0 0 12px;
+  font-size: 18px;
+}
+
+.host-prompt-card p {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.host-fingerprint {
+  padding: 10px;
+  border-radius: var(--radius);
+  background: var(--panel-subtle);
+  font-family: monospace;
+  overflow-wrap: anywhere;
+}
+
 .inline-message {
   min-height: 18px;
   margin-top: 12px;
@@ -491,14 +548,9 @@ html:not(.window-focused) .topbar .app-logo {
 }
 
 .settings-header h2 {
-  margin: 0 0 8px;
+  margin: 0;
   font-size: 28px;
   line-height: 1.1;
-}
-
-.settings-header p {
-  margin: 0;
-  color: var(--muted);
 }
 
 .settings-section {
@@ -520,9 +572,51 @@ html:not(.window-focused) .topbar .app-logo {
   font-size: 14px;
 }
 
+.settings-section + .settings-section {
+  margin-top: 16px;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 48px;
+  padding: 8px 0;
+  font-size: 14px;
+}
+
+.setting-row + .setting-row {
+  border-top: 1px solid var(--border);
+}
+
+.setting-row:last-child {
+  padding-bottom: 0;
+}
+
+.setting-label small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.setting-row select {
+  flex: 0 0 auto;
+  width: 180px;
+}
+
+.setting-row input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
 .theme-options {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -646,4 +740,9 @@ html[data-theme="dark"] .ssh-pane .ssh-status {
   .theme-options {
     grid-template-columns: 1fr;
   }
+}
+
+html[data-theme="dark"] .ssh-pane .ssh-title,
+html[data-theme="dark"] .ssh-pane .ssh-status {
+  color: var(--text);
 }
