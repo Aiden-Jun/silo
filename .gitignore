@@ -6,3 +6,24 @@ src-tauri/target/
 target/
 
 .DS_Store
+
+brag-output*/
+
+# Secrets and machine-local files
+.env
+.env.*
+!.env.example
+!.env.template
+!.env.sample
+.dev.vars
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+.idea/
+.vscode/
+.claude/settings.local.json
+node_modules/
+*.log
+*.sqlite3
